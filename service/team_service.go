@@ -29,7 +29,7 @@ func getTeamsByBsonDocumentWithOptions(d interface{}, fOps options.FindOptions) 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	fOps.SetSort(bson.D{{"name", 1}})
+	fOps.SetSort(bson.D{{"name", 1}, {"_id", 1}})
 
 	cursor, err := teamCollection.Find(ctx, d, &fOps)
 	if err != nil {
@@ -60,8 +60,7 @@ func GetTeamsAmount() (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	opts := options.Count().SetHint("_id_")
-	count, err := teamCollection.CountDocuments(ctx, bson.D{}, opts)
+	count, err := teamCollection.CountDocuments(ctx, bson.D{})
 	if err != nil {
 		return 0, err
 	}
@@ -72,8 +71,7 @@ func GetTeamsAmountByMeeting(meeting string) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	opts := options.Count().SetHint("_id_")
-	count, err := teamCollection.CountDocuments(ctx, bson.D{{"participation", meeting}}, opts)
+	count, err := teamCollection.CountDocuments(ctx, bson.D{{"participation", meeting}})
 	if err != nil {
 		return 0, err
 	}
