@@ -33,7 +33,7 @@ func getAthletesByBsonDocumentWithOptions(d interface{}, fOps options.FindOption
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	fOps.SetSort(bson.D{{"name", 1}})
+	fOps.SetSort(bson.D{{"name", 1}, {"_id", 1}}) // paging needs a fixed order for equal names
 
 	cursor, err := athleteCollection.Find(ctx, d, &fOps)
 	if err != nil {
@@ -45,12 +45,6 @@ func getAthletesByBsonDocumentWithOptions(d interface{}, fOps options.FindOption
 		var athlete model.Athlete
 		cursor.Decode(&athlete)
 
-		var team model.Team
-		team, err = GetTeamById(athlete.TeamId)
-		if err == nil {
-			athlete.Team = team
-		}
-
 		athletes = append(athletes, athlete)
 	}
 
@@ -58,15 +52,44 @@ func getAthletesByBsonDocumentWithOptions(d interface{}, fOps options.FindOption
 		return []model.Athlete{}, err
 	}
 
+	if err := addTeams(athletes); err != nil {
+		return []model.Athlete{}, err
+	}
 	return athletes, nil
+}
+
+// addTeams completes the athletes with their team, with one query for all
+func addTeams(athletes []model.Athlete) error {
+	ids := bson.A{}
+	seen := map[primitive.ObjectID]bool{}
+	for _, athlete := range athletes {
+		if !athlete.TeamId.IsZero() && !seen[athlete.TeamId] {
+			seen[athlete.TeamId] = true
+			ids = append(ids, athlete.TeamId)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	found, err := getTeamsByBsonDocument(bson.M{"_id": bson.M{"$in": ids}})
+	if err != nil {
+		return err
+	}
+	teams := make(map[primitive.ObjectID]model.Team, len(found))
+	for _, team := range found {
+		teams[team.Identifier] = team
+	}
+	for i := range athletes {
+		athletes[i].Team = teams[athletes[i].TeamId]
+	}
+	return nil
 }
 
 func GetAthletesAmount() (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	opts := options.Count().SetHint("_id_")
-	count, err := athleteCollection.CountDocuments(ctx, bson.D{}, opts)
+	count, err := athleteCollection.CountDocuments(ctx, bson.D{})
 	if err != nil {
 		return 0, err
 	}
@@ -77,8 +100,7 @@ func GetAthletesAmountByMeeting(meeting string) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	opts := options.Count().SetHint("_id_")
-	count, err := athleteCollection.CountDocuments(ctx, bson.D{{"participation", meeting}}, opts)
+	count, err := athleteCollection.CountDocuments(ctx, bson.D{{"participation", meeting}})
 	if err != nil {
 		return 0, err
 	}

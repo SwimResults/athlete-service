@@ -18,6 +18,7 @@ func Init(c *mongo.Client) {
 	athleteService(database)
 	teamService(database)
 	certificateService(database)
+	ensureIndexes(database)
 }
 
 func PingDatabase() bool {
