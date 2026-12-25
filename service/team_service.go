@@ -53,13 +53,7 @@ func getTeamsByBsonDocumentWithOptions(d interface{}, fOps options.FindOptions) 
 
 func GetTeams(paging Paging) ([]model.Team, error) {
 	return getTeamsByBsonDocumentWithOptions(
-		bson.M{
-			"$or": []interface{}{
-				bson.M{"name": bson.M{"$regex": paging.Query, "$options": "i"}},
-				bson.M{"alias": bson.M{"$regex": paging.Query, "$options": "i"}},
-				bson.M{"alias": bson.M{"$regex": misc.Aliasify(paging.Query), "$options": "i"}},
-			},
-		}, paging.getPaginatedOpts())
+		searchFilter(paging.Query, "name", "alias"), paging.getPaginatedOpts())
 }
 
 func GetTeamsAmount() (int, error) {
@@ -90,13 +84,7 @@ func GetTeamsByMeeting(id string, paging Paging) ([]model.Team, error) {
 	return getTeamsByBsonDocumentWithOptions(bson.M{
 		"$and": []interface{}{
 			bson.M{"participation": id},
-			bson.M{
-				"$or": []interface{}{
-					bson.M{"name": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"alias": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"alias": bson.M{"$regex": misc.Aliasify(paging.Query), "$options": "i"}},
-				},
-			},
+			searchFilter(paging.Query, "name", "alias"),
 		},
 	}, paging.getPaginatedOpts())
 }
@@ -125,33 +113,25 @@ func GetTeamByDsvId(dsvId int) (model.Team, error) {
 	return teams[0], nil
 }
 
+// GetTeamByName finds a club by its whole name, see findTeam
 func GetTeamByName(name string) (model.Team, error) {
-	teams, err := getTeamsByBsonDocument(
-		bson.M{
-			"$or": []interface{}{
-				bson.M{"name": bson.M{"$regex": name, "$options": "i"}},
-				bson.M{"alias": bson.M{"$regex": name, "$options": "i"}},
-				bson.M{"alias": bson.M{"$regex": misc.Aliasify(name), "$options": "i"}},
-			},
-		})
+	team, found, err := findTeam(name, 0)
 	if err != nil {
 		return model.Team{}, err
 	}
-	if len(teams) < 1 {
+	if !found {
 		fmt.Printf("no team with given name '%s' found\n", name)
 		return model.Team{}, errors.New("no team with given name found")
 	}
-	return teams[0], nil
+	return team, nil
 }
 
+// GetTeamByAlias finds the club with this alias, otherwise the first one that contains it
 func GetTeamByAlias(alias string) (model.Team, error) {
-	teams, err := getTeamsByBsonDocument(
-		bson.M{
-			"$or": []interface{}{
-				bson.M{"name": bson.M{"$regex": alias, "$options": "i"}},
-				bson.M{"alias": bson.M{"$regex": alias, "$options": "i"}},
-			},
-		})
+	teams, err := getTeamsByBsonDocument(bson.M{"$or": bson.A{
+		bson.M{"name": containsText(alias)},
+		bson.M{"alias": containsText(alias)},
+	}})
 	if err != nil {
 		return model.Team{}, err
 	}
@@ -159,7 +139,13 @@ func GetTeamByAlias(alias string) (model.Team, error) {
 		fmt.Printf("no team with given alias '%s' found\n", alias)
 		return model.Team{}, errors.New("no team with given alias found")
 	}
-	return teams[0], nil
+	team, _ := best(teams, func(t model.Team) int {
+		if hasAlias(t.Alias, alias) {
+			return 2
+		}
+		return 1
+	})
+	return team, nil
 }
 
 func AddTeam(team model.Team) (model.Team, error) {
@@ -197,26 +183,25 @@ func AddTeamParticipation(id primitive.ObjectID, meetId string) (model.Team, err
 }
 
 func ImportTeam(team model.Team, meetId string) (model.Team, bool, error) {
-	existingTeam, err := GetTeamByName(team.Name)
-
+	existingTeam, found, err := findTeam(team.Name, team.DsvId)
 	if err != nil {
-		if err.Error() == "no team with given name found" {
-
-			fmt.Printf("import of team '%s', not existing so far\n", team.Name)
-			team.FirstMeeting = meetId
-			newTeam, err2 := AddTeam(team)
-			if err2 != nil {
-				return model.Team{}, false, err2
-			}
-
-			newTeam, err2 = AddTeamParticipation(newTeam.Identifier, meetId)
-			if err2 != nil {
-				return model.Team{}, false, err2
-			}
-
-			return newTeam, true, nil
-		}
 		return model.Team{}, false, err
+	}
+
+	if !found {
+		fmt.Printf("import of team '%s', not existing so far\n", team.Name)
+		team.FirstMeeting = meetId
+		newTeam, err2 := AddTeam(team)
+		if err2 != nil {
+			return model.Team{}, false, err2
+		}
+
+		newTeam, err2 = AddTeamParticipation(newTeam.Identifier, meetId)
+		if err2 != nil {
+			return model.Team{}, false, err2
+		}
+
+		return newTeam, true, nil
 	}
 
 	changed := false

@@ -87,30 +87,14 @@ func GetAthletesAmountByMeeting(meeting string) (int, error) {
 
 func GetAthletes(paging Paging) ([]model.Athlete, error) {
 	return getAthletesByBsonDocumentWithOptions(
-		bson.M{
-			"$or": []interface{}{
-				bson.M{"name": bson.M{"$regex": paging.Query, "$options": "i"}},
-				bson.M{"firstname": bson.M{"$regex": paging.Query, "$options": "i"}},
-				bson.M{"lastname": bson.M{"$regex": paging.Query, "$options": "i"}},
-				bson.M{"dsv_id": bson.M{"$regex": paging.Query, "$options": "i"}},
-				bson.M{"alias": bson.M{"$regex": paging.Query, "$options": "i"}},
-			},
-		}, paging.getPaginatedOpts())
+		searchFilter(paging.Query, "name", "firstname", "lastname", "dsv_id", "alias"), paging.getPaginatedOpts())
 }
 
 func GetAthletesByMeetingId(id string, paging Paging) ([]model.Athlete, error) {
 	return getAthletesByBsonDocumentWithOptions(bson.M{
 		"$and": []interface{}{
 			bson.M{"participation": id},
-			bson.M{
-				"$or": []interface{}{
-					bson.M{"name": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"firstname": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"lastname": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"dsv_id": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"alias": bson.M{"$regex": paging.Query, "$options": "i"}},
-				},
-			},
+			searchFilter(paging.Query, "name", "firstname", "lastname", "dsv_id", "alias"),
 		},
 	}, paging.getPaginatedOpts())
 }
@@ -120,15 +104,7 @@ func GetAthletesByMeetingAndIdList(id string, athletes []primitive.ObjectID, pag
 		"$and": []interface{}{
 			bson.M{"_id": bson.M{"$in": athletes}},
 			bson.M{"participation": id},
-			bson.M{
-				"$or": []interface{}{
-					bson.M{"name": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"firstname": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"lastname": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"dsv_id": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"alias": bson.M{"$regex": paging.Query, "$options": "i"}},
-				},
-			},
+			searchFilter(paging.Query, "name", "firstname", "lastname", "dsv_id", "alias"),
 		},
 	}, paging.getPaginatedOpts())
 }
@@ -138,15 +114,7 @@ func GetAthletesByTeamAndMeeting(id primitive.ObjectID, meeting string, paging P
 		"$and": []interface{}{
 			bson.M{"participation": meeting},
 			bson.M{"team_id": id},
-			bson.M{
-				"$or": []interface{}{
-					bson.M{"name": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"firstname": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"lastname": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"dsv_id": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"alias": bson.M{"$regex": paging.Query, "$options": "i"}},
-				},
-			},
+			searchFilter(paging.Query, "name", "firstname", "lastname", "dsv_id", "alias"),
 		},
 	}, paging.getPaginatedOpts())
 }
@@ -155,15 +123,7 @@ func GetAthletesByTeamId(id primitive.ObjectID, paging Paging) ([]model.Athlete,
 	return getAthletesByBsonDocumentWithOptions(bson.M{
 		"$and": []interface{}{
 			bson.M{"team_id": id},
-			bson.M{
-				"$or": []interface{}{
-					bson.M{"name": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"firstname": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"lastname": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"dsv_id": bson.M{"$regex": paging.Query, "$options": "i"}},
-					bson.M{"alias": bson.M{"$regex": paging.Query, "$options": "i"}},
-				},
-			},
+			searchFilter(paging.Query, "name", "firstname", "lastname", "dsv_id", "alias"),
 		},
 	}, paging.getPaginatedOpts())
 }
@@ -194,51 +154,36 @@ func GetAthleteByDsvId(dsvId int) (model.Athlete, error) {
 	return model.Athlete{}, errors.New("no entry with given dsv_id found")
 }
 
+// GetAthleteByNameAndYear finds a swimmer by the whole name, see findAthlete
 func GetAthleteByNameAndYear(name string, year int) (model.Athlete, error) {
-	if hasComma, first, last := misc.ExtractNames(name); hasComma {
-		name = first + " " + last
-	}
-
-	athletes, err := getAthletesByBsonDocument(bson.M{
-		"$and": []interface{}{
-			bson.M{"year": year},
-			bson.M{
-				"$or": []interface{}{
-					bson.M{"name": bson.M{"$regex": name, "$options": "i"}},
-					bson.M{"alias": bson.M{"$regex": misc.Aliasify(name), "$options": "i"}},
-				},
-			},
-		},
-	})
+	athlete, found, err := findAthlete(name, year, primitive.NilObjectID)
 	if err != nil {
 		return model.Athlete{}, err
 	}
-
-	if len(athletes) > 0 {
-		return athletes[0], nil
+	if !found {
+		fmt.Printf("no athlete with given name '%s' and year %d found\n", name, year)
+		return model.Athlete{}, errors.New("no entry found")
 	}
-
-	fmt.Printf("no athlete with given name '%s' and year %d found\n", name, year)
-	return model.Athlete{}, errors.New("no entry found")
+	return athlete, nil
 }
 
+// GetAthleteByAliasAndYear finds the swimmer with this alias, otherwise the first one that contains it
 func GetAthleteByAliasAndYear(alias string, year int) (model.Athlete, error) {
-	athletes, err := getAthletesByBsonDocument(bson.M{
-		"$and": []interface{}{
-			bson.M{"year": year},
-			bson.M{"alias": bson.M{"$regex": alias, "$options": "i"}},
-		},
-	})
+	athletes, err := getAthletesByBsonDocument(bson.M{"year": year, "alias": containsText(alias)})
 	if err != nil {
 		return model.Athlete{}, err
 	}
-
-	if len(athletes) > 0 {
-		return athletes[0], nil
+	if len(athletes) < 1 {
+		fmt.Printf("no athlete with given alias '%s' and year %d found\n", alias, year)
+		return model.Athlete{}, errors.New("no entry found")
 	}
-
-	fmt.Printf("no athlete with given alias '%s' and year %d found\n", alias, year)
-	return model.Athlete{}, errors.New("no entry found")
+	athlete, _ := best(athletes, func(a model.Athlete) int {
+		if hasAlias(a.Alias, alias) {
+			return 2
+		}
+		return 1
+	})
+	return athlete, nil
 }
 
 func RemoveAthleteById(id primitive.ObjectID) error {
@@ -314,26 +259,16 @@ func ImportAthlete(athlete model.Athlete, meetId string) (*model.Athlete, bool, 
 	var err error
 	found := false
 	if athlete.DsvId != 0 {
-		existing, err = GetAthleteByDsvId(athlete.DsvId)
-
+		existing, found, err = findAthleteByDsvId(athlete.DsvId, athlete.Name, athlete.Year)
 		if err != nil {
-			if err.Error() != "no entry with given dsv_id found" {
-				return nil, false, err
-			}
-		} else {
-			found = true
+			return nil, false, err
 		}
 	}
 
 	if !found {
-		existing, err = GetAthleteByNameAndYear(athlete.Name, athlete.Year)
-
+		existing, found, err = findAthlete(athlete.Name, athlete.Year, athlete.Team.Identifier)
 		if err != nil {
-			if err.Error() != "no entry found" {
-				return nil, false, err
-			}
-		} else {
-			found = true
+			return nil, false, err
 		}
 	}
 
@@ -350,6 +285,10 @@ func ImportAthlete(athlete model.Athlete, meetId string) (*model.Athlete, bool, 
 		}
 		if existing.DsvId == 0 && athlete.DsvId != 0 {
 			existing.DsvId = athlete.DsvId
+			changed = true
+		}
+		if existing.Year == 0 && athlete.Year != 0 {
+			existing.Year = athlete.Year
 			changed = true
 		}
 		if existing.Gender == "" && athlete.Gender != "" {
