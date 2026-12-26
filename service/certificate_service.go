@@ -58,8 +58,7 @@ func GetCertificatesAmount() (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	opts := options.Count().SetHint("_id_")
-	count, err := certificateCollection.CountDocuments(ctx, bson.D{}, opts)
+	count, err := certificateCollection.CountDocuments(ctx, bson.D{})
 	if err != nil {
 		return 0, err
 	}
@@ -70,8 +69,7 @@ func GetCertificatesAmountByMeeting(meeting string) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	opts := options.Count().SetHint("_id_")
-	count, err := certificateCollection.CountDocuments(ctx, bson.D{{"meeting", meeting}}, opts)
+	count, err := certificateCollection.CountDocuments(ctx, bson.D{{"meeting", meeting}})
 	if err != nil {
 		return 0, err
 	}
